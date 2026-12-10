@@ -28,7 +28,7 @@ async function main() {
 
   try {
     await runner.test("mesh init creates a v2 config and generates a broker token", async () => {
-      const result = await cli(["mesh", "init", "--node-id", "Alpha PC!", "--name", "Alpha", "--port", "18911"]);
+      const result = await cli(["mesh", "init", "--no-start", "--node-id", "Alpha PC!", "--name", "Alpha", "--port", "18911"]);
       assertEqual(result.code, 0, `mesh init succeeded: ${result.stderr}`);
       assert(/a new broker token was generated/.test(result.stdout), "the generated token is announced, not printed");
 
@@ -37,7 +37,7 @@ async function main() {
       assertEqual(config.node.id, "alpha-pc", "node id is sanitized");
       assertEqual(config.node.name, "Alpha", "node name honoured");
       assertEqual(config.broker.port, 18911, "broker port honoured");
-      assertEqual(config.broker.host, "127.0.0.1", "broker host defaults to loopback");
+      assertEqual(config.broker.host, "0.0.0.0", "broker listens for LAN peers");
       assertEqual(typeof config.broker.token, "string", "a token was stored");
       assert(config.broker.token.length >= 16, "the generated token is not trivial");
       assertEqual(config.discovery.port, 8766, "discovery defaults to 8766/udp");
@@ -46,7 +46,7 @@ async function main() {
 
     await runner.test("mesh init is idempotent and never rotates an existing token", async () => {
       const before = loadConfig(configPath).broker.token;
-      const result = await cli(["mesh", "init"]);
+      const result = await cli(["mesh", "init", "--no-start"]);
       assertEqual(result.code, 0, "re-init succeeds");
       const after = loadConfig(configPath);
       assertEqual(after.broker.token, before, "the broker token is preserved");
@@ -67,7 +67,7 @@ async function main() {
         },
         legacyPath
       );
-      const result = await runNode(["bin/lcr-cli.js", "mesh", "init"], { LCR_CONFIG: legacyPath, LCR_TOKEN: "" });
+      const result = await runNode(["bin/lcr-cli.js", "mesh", "init", "--no-start"], { LCR_CONFIG: legacyPath, LCR_TOKEN: "" });
       assertEqual(result.code, 0, `mesh init on a legacy config succeeded: ${result.stderr}`);
       assert(/was NOT added as a peer/.test(result.stdout), "the CLI says the legacy url was not treated as a peer");
 
@@ -174,26 +174,18 @@ async function main() {
       assertEqual(loadConfig(configPath).peers.wan2, undefined, "nothing was saved");
     });
 
-    await runner.test("a missing token fails immediately in noninteractive mode", async () => {
+    await runner.test("peer add uses the configured shared mesh token by default", async () => {
       const result = await cli(["peer", "add", "lonely", "--url", "http://192.168.1.30:8765"]);
-      assertEqual(result.code, 1, "the command fails rather than hanging");
-      assert(
-        /--token/.test(result.stderr) && /LCR_PEER_TOKEN/.test(result.stderr),
-        "the error names both peer-token input methods"
-      );
-      assert(/no terminal to prompt on/.test(result.stderr), "the error explains why it did not prompt");
-      assertEqual(loadConfig(configPath).peers.lonely, undefined, "nothing was saved");
+      assertEqual(result.code, 0, "the shared token is available");
+      const config = loadConfig(configPath);
+      assertEqual(config.peers.lonely.token, config.broker.token, "peer uses the shared mesh token");
     });
 
-    await runner.test("peer add never silently reuses the local LCR_TOKEN", async () => {
+    await runner.test("peer add ignores unrelated LCR_TOKEN when a mesh token exists", async () => {
       const localToken = generateToken();
-      const result = await cli(
-        ["peer", "add", "wrong-token", "--url", "http://192.168.1.32:8765"],
-        { LCR_TOKEN: localToken, LCR_PEER_TOKEN: "" }
-      );
-      assertEqual(result.code, 1, "the local broker token does not satisfy peer enrollment");
-      assert(/LCR_PEER_TOKEN/.test(result.stderr), "the error points to the peer-specific variable");
-      assertEqual(loadConfig(configPath).peers["wrong-token"], undefined, "the local token was not stored as a peer token");
+      const result = await cli(["peer", "add", "wrong-token", "--url", "http://192.168.1.32:8765"], { LCR_TOKEN: localToken, LCR_PEER_TOKEN: "" });
+      assertEqual(result.code, 0, "the mesh token is available");
+      assertEqual(loadConfig(configPath).peers["wrong-token"].token, loadConfig(configPath).broker.token, "the configured mesh token wins");
     });
 
     await runner.test("LCR_PEER_TOKEN supports explicit noninteractive automation", async () => {

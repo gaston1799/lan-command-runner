@@ -69,7 +69,7 @@ Usage:
   lcr-cli tray [--host 0.0.0.0] [--port ${DEFAULT_PORT}] [--token <token>] [--debug] [--attach]
 
 Mesh mode (every machine runs one broker and one supervisor):
-  lcr-cli mesh init [--node-id <id>] [--name <name>] [--host 127.0.0.1] [--port ${DEFAULT_PORT}] [--token <token>]
+  lcr-cli mesh init [--node-id <id>] [--name <name>] [--host 0.0.0.0] [--port ${DEFAULT_PORT}] [--token <token>] [--lan-interfaces <names>]
   lcr-cli mesh
   lcr-cli peer add <name> --url http://peer:${DEFAULT_PORT} [--token <token>] [--enabled] [--allow-public-http]
   lcr-cli peer remove <name>
@@ -692,9 +692,11 @@ async function main() {
       const nextConfig = withMeshDefaults(current, {
         nodeId,
         nodeName,
-        brokerHost: options.host || currentBroker.host || current.host || "127.0.0.1",
+        brokerHost: options.host || current.broker?.host || current.host || "0.0.0.0",
         brokerPort: options.port || currentBroker.port || current.port || DEFAULT_PORT,
         brokerToken,
+        discoveryEnabled: true,
+        lanInterfaces: typeof options["lan-interfaces"] === "string" ? options["lan-interfaces"].split(",").map((s) => s.trim()).filter(Boolean) : (current.auth?.lanInterfaces || (os.networkInterfaces()["Wi-Fi"] ? ["Wi-Fi"] : [])),
       });
 
       const configPath = saveConfig(nextConfig);
@@ -712,7 +714,10 @@ async function main() {
         // nothing about whether that broker should now be a mesh peer.
         console.log(`[lcr] note: legacy url ${current.url} was left as-is and was NOT added as a peer.`);
       }
-      console.log("[lcr] next: start this node with `lcr-cli mesh`, then add peers with `lcr-cli peer add`.");
+      if (options["no-start"] !== true) {
+        console.log("[lcr] starting mesh; press Ctrl+C to stop it.");
+        await mesh({ configPath });
+      }
       return;
     }
 
@@ -747,10 +752,9 @@ async function main() {
         );
       }
 
-      const token = await resolvePeerToken(options, peerName);
-
       const current = loadConfig();
       const view = meshView(current);
+      const token = options.token || process.env.LCR_PEER_TOKEN || view.broker.token || await resolvePeerToken(options, peerName);
       const targetKey = normalizeUrlKey(target.url);
       if (normalizeUrlKey(localBrokerUrl(current) || "") === targetKey) {
         throw new Error(`Refusing to add peer "${peerName}": that url is this node's own broker.`);

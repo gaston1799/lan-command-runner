@@ -173,89 +173,19 @@ Three machines on one LAN, each with a broker on TCP 8765:
       +<-------------------- peer add ---------------------------+
 ```
 
-Each arrow is one `lcr-cli peer add` run on the machine at the tail of the
-arrow. Six runs total for three PCs: **trust is per-direction and never
-inferred.** `pc-a` trusting `pc-b` does not let `pc-b` control `pc-a`.
+### Per-PC setup
 
-### Per-PC Setup
+Run `lcr-cli mesh init` on each PC. It initializes and starts a foreground mesh, uses the hostname if no name is provided, and listens on port 8765 by default. It automatically discovers and connects to eligible token-free brokers on trusted interfaces. A trusted broker can issue commands on this computer, so only allow interfaces connected to networks you trust.
 
-Do all of this on each machine. Substitute that machine's own name.
+Windows `Wi-Fi` is the default trusted interface if present; all other interfaces require a token. Select exact interface names with `--lan-interfaces "Wi-Fi,Ethernet"`, or pass `--lan-interfaces ""` to require tokens everywhere. Use `--no-start` to change configuration without launching another supervisor; an existing supervisor reloads it automatically. Mesh runs until stopped; logon startup is a separate opt-in.
 
-**1. Install** (see *Install From Latest Release* above), then initialize:
-
-```powershell
-lcr-cli mesh init --name $env:COMPUTERNAME --host 0.0.0.0 --port 8765
-```
-
-`mesh init` generates a broker token if there isn't one already, derives a node
-id from the hostname, and writes `%LOCALAPPDATA%\lan-command-runner\config.json`
-with owner-only permissions. It is additive: an existing legacy `setup` config
-keeps working and keeps its values.
-
-`--host 0.0.0.0` is required for peers to reach this broker. The default
-`127.0.0.1` only accepts local connections.
-
-**2. Start the node:**
-
-```powershell
-lcr-cli mesh
-```
-
-This runs the local broker, the LAN discovery responder, and one reconnecting
-outbound agent connection per enabled peer. It re-reads the config from disk
-every two seconds, so `peer add` and `peer remove` take effect without a
-restart.
-
-**3. Find the other machines** (optional, and grants nothing):
+For off-LAN nodes, configure each address with `lcr-cli peer add <name> --url <url>`. Peers use this node's mesh token by default; configure the same token on each node, or supply a specific peer token. Use HTTPS or a secure VPN for off-LAN connections: token-protected plain HTTP does not provide confidentiality. Discovery does not find nodes across the internet.
 
 ```powershell
 lcr-cli discover
-lcr-cli discover --wait-ms 5000 --json
-```
-
-**4. Add each peer explicitly, in both directions.**
-
-On `pc-a`:
-
-```powershell
-lcr-cli peer add pc-b --url http://192.168.1.11:8765
-lcr-cli peer add pc-c --url http://192.168.1.12:8765
-```
-
-On `pc-b`:
-
-```powershell
-lcr-cli peer add pc-a --url http://192.168.1.10:8765
-lcr-cli peer add pc-c --url http://192.168.1.12:8765
-```
-
-On `pc-c`:
-
-```powershell
-lcr-cli peer add pc-a --url http://192.168.1.10:8765
-lcr-cli peer add pc-b --url http://192.168.1.11:8765
-```
-
-Each `peer add` prompts for **that peer's** broker token with hidden input, then
-prints a reminder of the reciprocal command to run on the other side. `peer add`
-refuses to add a peer whose url is this node's own broker, and refuses a second
-record pointing at a broker some other peer already owns.
-
-**5. Verify, then drive commands:**
-
-```powershell
-lcr-cli doctor
 lcr-cli agents
 lcr-cli exec pc-b -- hostname
-lcr-cli pwsh pc-c 'Get-Service | Where-Object Status -eq "Running" | Measure-Object'
-```
-
-Peer and node management:
-
-```powershell
 lcr-cli peer list
-lcr-cli peer list --json
-lcr-cli peer remove pc-c
 ```
 
 ### Automatic Private-Network Connections
@@ -288,24 +218,18 @@ only a node id, a node name, a broker port, and a health path.
 - It **never carries a token**, in either direction.
 - Plain `discover` **never establishes trust**. A discovered node cannot control
   you and you cannot control it unless you explicitly run `agent --discover`,
-  `agent --auto-discover`, or configure it as a peer.
+  `agent --auto-discover`, configure it as a peer, or run a mesh with a trusted interface.
 - Its default purpose is telling you the URL to type into `peer add`.
 
-Discovery is a convenience for finding candidates. Pairing is always the
-explicit, two-sided `peer add` above. Disable the responder entirely by setting
+Discovery is a convenience for finding candidates. The mesh supervisor can automatically connect on its configured trusted interfaces; other peers require explicit configuration. Disable the responder entirely by setting
 `discovery.enabled` to `false` in `config.json`.
 
 ### Token Handling
 
 The broker token is the admin password for that machine. Treat it that way.
 
-- `mesh init` generates one for you. You never need to invent or type one.
-- `peer add` collects the peer's token through a **hidden prompt**, so it never
-  lands in shell history, a scheduled-task command line, or a screen share.
-  In a non-interactive shell it fails fast rather than hanging.
-- For non-interactive automation, use the peer-specific `LCR_PEER_TOKEN`
-  environment variable or an explicit `--token`. `LCR_TOKEN` remains the
-  local/legacy broker token and is deliberately never reused by `peer add`.
+- `mesh init` generates one if none exists. Configure the same mesh token on off-LAN nodes that should connect.
+- `peer add` uses the local mesh token by default; `--token` or `LCR_PEER_TOKEN` can specify a different peer token. Never put a token in a shared chat.
 - Read a token deliberately, only when you need to carry it to another machine:
 
   ```powershell
