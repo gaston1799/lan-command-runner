@@ -2,6 +2,19 @@
 
 All notable changes to LAN Command Runner are documented here.
 
+## [0.17.0] — 2026-12-26
+
+### Added
+
+- Mesh nodes discover and connect to brokers without a shared token on their
+  explicitly trusted, directly connected IPv4 interfaces. Other interfaces
+  continue to require a token. Each machine must run the updated mesh broker.
+
+### Fixed
+
+- Token-free mesh agents can poll for and complete jobs after registration.
+  Previously the agent registered but its subsequent job requests were denied.
+
 ## [0.16.1] — 2026-11-01
 
 ### Fixed

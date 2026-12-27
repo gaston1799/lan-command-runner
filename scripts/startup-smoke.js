@@ -611,7 +611,7 @@ async function main() {
         "the recovery path is reported when the backup cannot safely be deleted"
       );
       const restore = source.indexOf("Restore-LcrRuntimeState $InstallRoot $preserveRoot");
-      const catchIndex = source.indexOf("} catch {\n  $installError = $_");
+      const catchIndex = source.search(/\} catch \{\r?\n  \$installError = \$_/);
       assert(catchIndex > restore, "the installer has a rollback catch after the normal restore");
       const rollbackBlock = source.slice(catchIndex, finallyIndex);
       assert(
